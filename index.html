@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pegs and Jokers Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --felt-dark:#123524; --felt:#1c4d34; --felt-light:#26603f;
+    --cream:#f4efdf; --cream-dim:#d9d0b3; --ink:#1c1a14;
+    --gold:#c9a24b; --gold-bright:#e0bd6b;
+    --line: rgba(244,239,223,0.14); --radius:14px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: radial-gradient(circle at 50% 0%, var(--felt-light), var(--felt) 55%, var(--felt-dark) 100%);
+    color: var(--cream); font-family:'Inter',sans-serif; min-height:100vh; padding-bottom:40px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,h2,.display{font-family:'Fraunces',serif;}
+  .screen{max-width:480px; margin:0 auto; padding:20px 16px;}
+  .screen.wide{max-width:820px;}
+  .hidden{display:none !important;}
+  h1.title{text-align:center; font-size:1.7rem; margin:10px 0 22px;}
+  .card-panel{background: rgba(0,0,0,0.2); border:1px solid var(--line); border-radius: var(--radius); padding:18px; margin-bottom:14px;}
+  label{display:block; font-size:0.8rem; color:var(--cream-dim); margin:10px 0 6px;}
+  input[type=text], select{
+    width:100%; padding:12px; border-radius:10px; border:1px solid var(--line);
+    background: rgba(244,239,223,0.08); color:var(--cream); font-size:1rem; font-family:'Inter',sans-serif;
+  }
+  select option{color:#111;}
+  input.code{font-size:1.2rem; text-align:center; letter-spacing:0.15em; text-transform:uppercase; font-family:'Fraunces',serif;}
+  button{font-family:'Inter',sans-serif; font-weight:700; border:none; border-radius:10px; cursor:pointer;}
+  .btn-primary{ width:100%; padding:14px; background:var(--gold-bright); color:var(--felt-dark); font-size:0.95rem; margin-top:12px;}
+  .btn-secondary{ padding:11px 12px; background:transparent; color:var(--cream-dim); border:1px solid var(--line) !important;}
+  .btn-small{ padding:7px 12px; font-size:0.8rem; background:rgba(0,0,0,0.3); color:var(--cream); border:1px solid var(--line) !important;}
+  button:active{transform:scale(0.97);}
+  button:disabled{opacity:0.4; cursor:not-allowed;}
+  .room-code-display{text-align:center; font-family:'Fraunces',serif; font-size:2.4rem; letter-spacing:0.2em; color: var(--gold-bright); margin:14px 0; font-weight:700;}
+  .hint{color:var(--cream-dim); font-size:0.8rem; line-height:1.5;}
+  .center{text-align:center;}
+
+  .swatch{display:inline-block; width:14px; height:14px; border-radius:50%; border:2px solid rgba(0,0,0,0.5); vertical-align:-2px; box-shadow:0 0 0 1px rgba(255,255,255,0.35);}
+  .seat-row{display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:0.9rem;}
+  .seat-row:last-child{border-bottom:none;}
+  .seat-row .grow{flex:1;}
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  .seg button{background:transparent; color:var(--cream-dim); padding:6px 10px; border-radius:0; font-size:0.78rem;}
+  .seg button.on{background:var(--gold-bright); color:var(--felt-dark);}
+  .tag{font-size:0.7rem; padding:2px 7px; border-radius:10px; border:1px solid var(--line); color:var(--cream-dim); white-space:nowrap;}
+  .tag.you{border-color:var(--gold); color:var(--gold-bright);}
+  .tag.partner{border-color:#7fd18b; color:#a6e5af;}
+  .tag.opp{border-color:#e08a7f; color:#f1b2a9;}
+
+  /* game */
+  .topbar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; font-size:0.85rem;}
+  .pill{background: rgba(0,0,0,0.25); padding:5px 10px; border-radius:20px; border:1px solid var(--line);}
+  .pill.mine{border-color:var(--gold);}
+  .turn-banner{text-align:center; padding:10px; border-radius:10px; margin-bottom:10px; font-weight:700; background:rgba(0,0,0,0.25); border:1px solid var(--line);}
+  .turn-banner.mine{background:var(--gold-bright); color:var(--felt-dark);}
+  .turn-banner.burn{background:#c0573e; color:#fff;}
+  .board-wrap{position:relative; overflow:auto; border-radius:var(--radius); background:rgba(0,0,0,0.18); border:1px solid var(--line); max-height:78vh;}
+  .board-wrap svg{display:block; margin:0 auto; touch-action:manipulation;}
+  .zoom{position:sticky; top:6px; float:right; margin:6px; z-index:2; display:flex; gap:4px;}
+  .zoom button{width:34px; height:34px; padding:0; font-size:1.1rem; background:rgba(0,0,0,0.55); color:#fff; border:1px solid var(--line) !important;}
+  @keyframes pulse{0%{stroke-opacity:1;}50%{stroke-opacity:0.25;}100%{stroke-opacity:1;}}
+  .sel-ring{animation:pulse 1s infinite;}
+
+  .selbar{display:flex; gap:8px; align-items:center; margin:10px 0; padding:10px; border-radius:10px; background:rgba(0,0,0,0.3); border:1px solid var(--gold); font-size:0.9rem;}
+  .selbar .grow{flex:1;}
+  .hand{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:12px 0;}
+  .pcard{width:62px; height:88px; border-radius:8px; background:#fbf8ef; color:#111; display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:700; font-size:1.5rem; box-shadow:0 3px 8px rgba(0,0,0,0.35); border:3px solid transparent; cursor:pointer; user-select:none; transition:transform .12s;}
+  .pcard .s{font-size:1.4rem; line-height:1;}
+  .pcard.red{color:#b3261e;}
+  .pcard.joker{font-size:0.8rem; text-align:center;}
+  .pcard.joker .s{font-size:1.9rem;}
+  .pcard.dim{opacity:0.45;}
+  .pcard.sel{border-color:var(--gold); transform:translateY(-8px);}
+  .mini{display:inline-block; min-width:30px; padding:2px 4px; border-radius:4px; background:#fbf8ef; color:#111; font-family:'Fraunces',serif; font-weight:700; font-size:0.8rem; text-align:center;}
+  .mini.red{color:#b3261e;}
+  .players .prow{display:flex; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); font-size:0.85rem; flex-wrap:wrap;}
+  .players .prow.turn{background:rgba(224,189,107,0.15); border-radius:8px;}
+  .players .prow .name{font-weight:700; flex:1; min-width:90px;}
+  .players .stat{color:var(--cream-dim); font-size:0.75rem; white-space:nowrap;}
+  .log{font-size:0.8rem; color:var(--cream-dim); line-height:1.55; max-height:170px; overflow:auto;}
+  .row-btns{display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;}
+  .row-btns button{flex:1;}
+
+  .modal-back{position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px;}
+  .modal{background:var(--felt-dark); border:1px solid var(--gold); border-radius:var(--radius); padding:18px; max-width:380px; width:100%;}
+  .modal h2{margin:0 0 8px; font-size:1.2rem;}
+  .numgrid{display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px;}
+  .numgrid button{width:48px; height:48px; font-size:1.2rem; background:var(--gold-bright); color:var(--felt-dark);}
+  .dirlabel{font-size:0.85rem; color:var(--cream-dim); margin-top:6px;}
+  .toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#2b2b2b; color:#fff; padding:10px 16px; border-radius:10px; font-size:0.9rem; opacity:0; transition:opacity .25s; z-index:60; pointer-events:none; max-width:90%; text-align:center;}
+  .toast.show{opacity:1;}
+  .winner{text-align:center; padding:16px; border-radius:var(--radius); background:var(--gold-bright); color:var(--felt-dark); margin-bottom:12px;}
+  .winner h2{margin:0 0 6px;}
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+
+<!-- LOBBY -->
+<div class="screen" id="lobbyScreen">
+  <h1 class="title">Pegs &amp; <span style="color:var(--gold-bright)">Jokers</span></h1>
+  <div class="card-panel">
+    <label for="playerName" style="margin-top:0">Your Name</label>
+    <input type="text" id="playerName" maxlength="20" placeholder="e.g. Tony" autocomplete="given-name">
+    <label for="numSeats">Players (boards)</label>
+    <select id="numSeats">
+      <option value="2">2 players (4 boards, facing each other)</option>
+      <option value="4" selected>4 players</option>
+      <option value="6">6 players</option>
+      <option value="8">8 players</option>
+    </select>
+    <div id="teamWrap">
+      <label for="teamMode">Play as</label>
+      <select id="teamMode"></select>
+    </div>
+    <label>Seats, in turn order (pick Person or Computer)</label>
+    <div id="seatList"></div>
+    <p class="hint" id="createHint"></p>
+    <button class="btn-primary" id="btnCreate">Create New Game</button>
+    <p class="hint center" style="margin-top:16px;">or join a game someone started:</p>
+    <label for="joinCode">Game Code</label>
+    <input type="text" class="code" id="joinCode" maxlength="5" placeholder="ABCDE">
+    <button class="btn-primary" id="btnJoin">Join Game</button>
+  </div>
+</div>
+
+<!-- WAITING -->
+<div class="screen hidden" id="waitScreen">
+  <h1 class="title">Waiting for players…</h1>
+  <div class="card-panel">
+    <p class="hint center">Send everyone this game code:</p>
+    <div class="room-code-display" id="waitRoomCode">-----</div>
+    <div id="waitSeats"></div>
+    <p class="hint center" id="waitMessage">The cards are dealt as soon as everyone has joined.</p>
+  </div>
+  <button class="btn-secondary" style="width:100%" id="btnLeave1">Leave / Start a Different Game</button>
+</div>
+
+<!-- GAME -->
+<div class="screen wide hidden" id="gameScreen">
+  <div class="topbar">
+    <span class="pill mine" id="mePill">You</span>
+    <span class="pill" id="teamPill"></span>
+    <span class="pill">Game <span id="roomPill"></span></span>
+    <span class="pill">Draw pile: <span id="drawCount">0</span></span>
+  </div>
+  <div id="winnerBox" class="winner hidden">
+    <h2 id="winnerText">Winner!</h2>
+    <button class="btn-primary" id="btnPlayAgain" style="background:var(--felt-dark); color:var(--gold-bright);">Play Again (dealer moves on)</button>
+  </div>
+  <div class="turn-banner" id="turnBanner">—</div>
+
+  <div class="board-wrap" id="boardWrap">
+    <div class="zoom"><button id="zoomOut" title="Zoom out">−</button><button id="zoomIn" title="Zoom in">+</button></div>
+    <svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <div class="selbar hidden" id="selBar">
+    <span class="grow" id="selText"></span>
+    <button class="btn-small hidden" id="btnBurn">Burn it</button>
+    <button class="btn-small" id="btnCancel">Cancel</button>
+  </div>
+
+  <div class="hand" id="hand"></div>
+
+  <div class="card-panel players" id="players"></div>
+  <div class="card-panel"><div class="log" id="log"></div></div>
+
+  <div class="row-btns">
+    <button class="btn-secondary" id="btnSound">🔊 Sound On</button>
+    <button class="btn-secondary" id="btnReset">Reset Game</button>
+    <button class="btn-secondary" id="btnLeave2">Leave Game</button>
+  </div>
+</div>
+
+<div class="modal-back hidden" id="modalBack"><div class="modal" id="modal"></div></div>
+
+<script>
+const API = 'api.php';
+const COLORS = [
+  {name:'Red',hex:'#d93b3b'},{name:'Blue',hex:'#2f6fdb'},{name:'Green',hex:'#2e9e4f'},{name:'Yellow',hex:'#f2c230'},
+  {name:'White',hex:'#f4f4f4'},{name:'Black',hex:'#1e1e1e'},{name:'Grey',hex:'#8c8c8c'},{name:'Pink',hex:'#ef7fb5'}
+];
+const SUIT = {H:'♥',D:'♦',C:'♣',S:'♠'};
+const OUT_RANKS = ['A','J','Q','K','JK'];
+const S = 10;                 // spacing between holes in board units
+const HOLES = 18, K_HOME = 3, K_START = 8;
+
+let room = localStorage.getItem('pjRoom') || null;
+let token = localStorage.getItem('pjToken') || null;
+let pollTimer = null, state = null, lastVersion = null, sel = null, zoom = 1;
+let soundOn = localStorage.getItem('pjSound') !== 'off';
+let wasMyTurn = false;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'), 2600); }
+function showScreen(id){ ['lobbyScreen','waitScreen','gameScreen'].forEach(s => $(s).classList.toggle('hidden', s!==id)); }
+function rankOf(card){ return card.startsWith('JK') ? 'JK' : card.slice(0,-1); }
+function cardInfo(card){
+  if(card.startsWith('JK')) return {rank:'JK', label:'Joker', sym:'🃏', red: card==='JKR', joker:true};
+  const suit = card.slice(-1), rank = card.slice(0,-1);
+  return {rank, label:rank, sym:SUIT[suit], red: suit==='H'||suit==='D', joker:false};
+}
+function miniCard(card){
+  if(!card) return '<span class="stat">—</span>';
+  const c = cardInfo(card);
+  return `<span class="mini ${c.red?'red':''}">${c.joker?'🃏':esc(c.label)+c.sym}</span>`;
+}
+function speak(text){
+  if(!soundOn || !('speechSynthesis' in window)) return;
+  try{ const u = new SpeechSynthesisUtterance(text); u.rate=1.05; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch(e){}
+}
+
+let busy = false;
+async function api(action, body={}, quiet=false){
+  const res = await fetch(API + '?action=' + action, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(Object.assign({room, token}, body))
+  });
+  const txt = await res.text();
+  let data;
+  try{ data = JSON.parse(txt); }catch(e){ throw new Error('Server error: ' + txt.slice(0,140)); }
+  if(!res.ok){ if(!quiet) toast(data.error || 'Something went wrong'); const err = new Error(data.error||'error'); err.status=res.status; throw err; }
+  return data;
+}
+
+// ================= LOBBY =================
+const seatTypes = ['human','human','human','human','human','human','human','human'];
+function teamOf(mode, n, seat){
+  if(n===2 || mode==='solo') return seat;
+  if(mode==='two') return seat % 2;
+  return seat % (n/2);
+}
+function fillTeamModes(){
+  const n = Number($('numSeats').value), cur = $('teamMode').value;
+  const opts = [['solo','Individuals (7 cards each)']];
+  if(n>=4) opts.push(['two', n===4 ? 'Two teams of 2, partners across (3 cards each)' : `Two teams of ${n/2}, every other seat (3 cards each)`]);
+  if(n>=6) opts.push(['pairs', `${n/2} teams of 2, partners across (3 cards each)`]);
+  $('teamMode').innerHTML = opts.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('');
+  if(opts.some(o=>o[0]===cur)) $('teamMode').value = cur;
+  else if(n>=4) $('teamMode').value = 'two';
+  $('teamWrap').classList.toggle('hidden', n===2);
+}
+function renderSeatList(){
+  const n = Number($('numSeats').value), mode = n===2 ? 'solo' : $('teamMode').value;
+  const teamNames = ['Team A','Team B','Team C','Team D'];
+  let html = '';
+  for(let s=0; s<n; s++){
+    const board = n===2 ? s*2 : s, c = COLORS[board];
+    const team = mode==='solo' ? '' : `<span class="tag">${teamNames[teamOf(mode,n,s)]}</span>`;
+    const ctl = s===0 ? '<span class="tag you">You</span>' :
+      `<span class="seg"><button data-seat="${s}" data-t="human" class="${seatTypes[s]==='human'?'on':''}">Person</button><button data-seat="${s}" data-t="bot" class="${seatTypes[s]==='bot'?'on':''}">Computer</button></span>`;
+    html += `<div class="seat-row"><span class="swatch" style="background:${c.hex}"></span><span class="grow">Seat ${s+1}: ${c.name}${s===0?' (dealer, game 1)':''}</span>${team}${ctl}</div>`;
+  }
+  $('seatList').innerHTML = html;
+  let people = 1, bots = 0;
+  for(let s=1;s<n;s++) seatTypes[s]==='bot' ? bots++ : people++;
+  $('createHint').textContent = `${people} ${people===1?'person':'people'}` + (bots ? ` and ${bots} computer${bots>1?'s':''}` : '') +
+    (people===1 ? '. You can start right away.' : `. Send the game code to the other ${people-1}.`) +
+    ' Seats join in the order shown.';
+}
+$('seatList').addEventListener('click', e => {
+  const b = e.target.closest('button[data-seat]'); if(!b) return;
+  seatTypes[Number(b.dataset.seat)] = b.dataset.t; renderSeatList();
+});
+$('numSeats').addEventListener('change', ()=>{ fillTeamModes(); renderSeatList(); });
+$('teamMode').addEventListener('change', renderSeatList);
+fillTeamModes(); renderSeatList();
+try{ const nm = localStorage.getItem('pjName'); if(nm) $('playerName').value = nm; }catch(e){}
+
+function saveSession(data){
+  room = data.room; token = data.token;
+  localStorage.setItem('pjRoom', room); localStorage.setItem('pjToken', token);
+  try{ localStorage.setItem('pjName', $('playerName').value.trim()); }catch(e){}
+}
+$('btnCreate').addEventListener('click', async ()=>{
+  const n = Number($('numSeats').value);
+  const seats = seatTypes.slice(0, n); seats[0] = 'human';
+  try{
+    const data = await api('create', {name: $('playerName').value.trim(), seats, teamMode: n===2 ? 'solo' : $('teamMode').value});
+    saveSession(data); lastVersion = null; startPolling();
+  }catch(e){ toast(e.message); }
+});
+$('btnJoin').addEventListener('click', async ()=>{
+  const code = $('joinCode').value.trim().toUpperCase();
+  if(!code) return toast('Enter a game code');
+  room = code;
+  try{
+    const data = await api('join', {room: code, name: $('playerName').value.trim()});
+    saveSession(data); lastVersion = null; startPolling();
+  }catch(e){ room = null; }
+});
+function leaveGame(){
+  localStorage.removeItem('pjRoom'); localStorage.removeItem('pjToken');
+  room = token = null; state = null; sel = null; lastVersion = null;
+  if(pollTimer) clearInterval(pollTimer);
+  $('joinCode').value = '';
+  showScreen('lobbyScreen');
+}
+$('btnLeave1').addEventListener('click', leaveGame);
+$('btnLeave2').addEventListener('click', ()=>{ if(confirm('Leave this game? You can rejoin later only from this same device.')) leaveGame(); });
+
+// ================= BOARD GEOMETRY =================
+// Track hole t: board = floor(t/18), k = t % 18, in the direction pegs travel (clockwise).
+// The view is turned so that your own board is at the bottom.
+function geom(st){
+  const B = st.boards, side = HOLES*S, R = side/(2*Math.sin(Math.PI/B));
+  const myBoard = st.seats[st.me].board;
+  const th0 = Math.PI/2 - 2*Math.PI*(myBoard+0.5)/B;
+  const V = j => [R*Math.cos(th0+2*Math.PI*j/B), R*Math.sin(th0+2*Math.PI*j/B)];
+  const g = {B, R, V};
+  g.along = b => { const a=V(b), c=V(b+1), L=Math.hypot(c[0]-a[0],c[1]-a[1]); return [(c[0]-a[0])/L,(c[1]-a[1])/L]; };
+  g.inward = b => { const a=V(b), c=V(b+1), m=[(a[0]+c[0])/2,(a[1]+c[1])/2], L=Math.hypot(m[0],m[1]); return [-m[0]/L,-m[1]/L]; };
+  g.hole = (b,k) => { const a=V(b), c=V(b+1); return [a[0]+(c[0]-a[0])*k/HOLES, a[1]+(c[1]-a[1])*k/HOLES]; };
+  g.track = t => g.hole(Math.floor(t/HOLES), t%HOLES);
+  const DICE = [[0,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+  g.start = (b,i) => { const p=g.hole(b,K_START), al=g.along(b), n=g.inward(b), d=DICE[i];
+    return [p[0]+n[0]*2.7*S + al[0]*d[0]*S + n[0]*d[1]*S, p[1]+n[1]*2.7*S + al[1]*d[0]*S + n[1]*d[1]*S]; };
+  g.home = (b,i) => { const p=g.hole(b,K_HOME), n=g.inward(b), d=(1.35+i*1.05)*S; return [p[0]+n[0]*d, p[1]+n[1]*d]; };
+  return g;
+}
+function pegPos(st, g, peg){
+  const b = st.seats[peg.s].board;
+  if(peg.a==='T') return g.track(peg.i);
+  if(peg.a==='S') return g.start(b, peg.i);
+  return g.home(b, peg.i);
+}
+function pegKey(a,i,s){ return a==='T' ? 'T'+i : a+s+'-'+i; }
+
+let clickTargets = [];   // [{x,y,kind:'peg'|'exit', id}]
+function renderBoard(){
+  const st = state, g = geom(st), svg = $('board');
+  const pad = 5.5*S, ext = g.R + pad;
+  svg.setAttribute('viewBox', `${-ext} ${-ext} ${2*ext} ${2*ext}`);
+  svg.style.width = (100*zoom) + '%';
+  let h = '';
+  // board bands
+  for(let b=0; b<g.B; b++){
+    const col = st.boardColors[b].name==='White' ? '#d6d2c8' : st.boardColors[b].hex, a = g.V(b), c = g.V(b+1);
+    h += `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${col}" stroke-width="${1.6*S}" stroke-linecap="round" opacity="0.92"/>`;
+    const s0 = g.start(b,1), s1 = g.start(b,2), s2 = g.start(b,4), s3 = g.start(b,3);
+    h += `<polygon points="${[s0,s1,s2,s3].map(p=>p.join(',')).join(' ')}" fill="${col}" stroke="${col}" stroke-width="${1.6*S}" stroke-linejoin="round" opacity="0.92"/>`;
+    const e = g.hole(b,K_START), e2 = g.start(b,0);
+    h += `<line x1="${e[0]}" y1="${e[1]}" x2="${e2[0]}" y2="${e2[1]}" stroke="${col}" stroke-width="${1.4*S}" opacity="0.92"/>`;
+    const h0 = g.hole(b,K_HOME), h4 = g.home(b,4);
+    h += `<line x1="${h0[0]}" y1="${h0[1]}" x2="${h4[0]}" y2="${h4[1]}" stroke="${col}" stroke-width="${1.4*S}" stroke-linecap="round" opacity="0.92"/>`;
+  }
+  // holes
+  const hole = (p, special, dark) => {
+    let s = '';
+    if(special) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${0.5*S}" fill="none" stroke="#fff" stroke-width="${0.14*S}"/><circle cx="${p[0]}" cy="${p[1]}" r="${0.6*S}" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="${0.05*S}"/>`;
+    return s + `<circle cx="${p[0]}" cy="${p[1]}" r="${0.3*S}" fill="${dark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.5)'}"/>`;
+  };
+  for(let b=0; b<g.B; b++){
+    const dark = st.boardColors[b].name==='Black';
+    for(let k=0;k<HOLES;k++) h += hole(g.hole(b,k), k===0||k===K_HOME||k===K_START, dark);
+    for(let i=0;i<5;i++){ h += hole(g.start(b,i), false, dark); h += hole(g.home(b,i), false, dark); }
+  }
+  // names outside each player's board
+  for(const seat of st.seats){
+    const b = seat.board, m = g.hole(b, HOLES/2), n = g.inward(b), p = [m[0]-n[0]*2.6*S, m[1]-n[1]*2.6*S];
+    const isTurn = st.status==='playing' && st.turn===seat.seat;
+    const label = (isTurn?'▶ ':'') + seat.name + (seat.isMe?' (you)':'') + (st.dealer===seat.seat?' · Dealer':'');
+    h += `<text x="${p[0]}" y="${p[1]}" text-anchor="middle" dominant-baseline="middle" font-size="${1.45*S}" font-family="Inter,sans-serif" font-weight="700" fill="${isTurn?'#ffe08a':'#f4efdf'}" stroke="rgba(0,0,0,0.6)" stroke-width="${0.25*S}" paint-order="stroke">${esc(label)}</text>`;
+  }
+  // which pegs moved last turn
+  const moved = new Set();
+  if(st.lastMove && st.lastMove.before){
+    st.pegs.forEach(p => { const bf = st.lastMove.before[p.id]; if(bf && (bf[0]!==p.a || bf[1]!==p.i)) moved.add(p.id); });
+  }
+  const hl = highlightSet();
+  clickTargets = [];
+  for(const p of st.pegs){
+    const pos = pegPos(st, g, p), col = st.seats[p.s].hex;
+    const dark = col === '#1e1e1e';
+    if(moved.has(p.id)) h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.72*S}" fill="none" stroke="#fff" stroke-width="${0.1*S}" stroke-dasharray="${0.3*S} ${0.2*S}" opacity="0.8"/>`;
+    h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.44*S}" fill="${col}" stroke="${dark?'#ddd':'#111'}" stroke-width="${0.12*S}"/>`;
+    h += `<circle cx="${pos[0]-0.13*S}" cy="${pos[1]-0.13*S}" r="${0.12*S}" fill="rgba(255,255,255,0.55)"/>`;
+    if(hl.pegs.has(p.id)){
+      h += `<circle class="sel-ring" cx="${pos[0]}" cy="${pos[1]}" r="${0.78*S}" fill="none" stroke="#ffd54a" stroke-width="${0.2*S}"/>`;
+      clickTargets.push({x:pos[0], y:pos[1], kind:'peg', id:p.id});
+    }
+  }
+  if(hl.exit !== null){
+    const pos = g.hole(st.seats[hl.exitSeat].board, K_START);
+    h += `<circle class="sel-ring" cx="${pos[0]}" cy="${pos[1]}" r="${0.85*S}" fill="none" stroke="#7ff0ff" stroke-width="${0.22*S}"/>`;
+    clickTargets.push({x:pos[0], y:pos[1], kind:'exit', id:hl.exit});
+  }
+  svg.innerHTML = h;
+}
+$('board').addEventListener('click', e => {
+  if(!clickTargets.length) return;
+  const svg = $('board'), pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  let best = null, bd = 2.2*S;
+  for(const t of clickTargets){ const d = Math.hypot(t.x-p.x, t.y-p.y); if(d < bd){ bd = d; best = t; } }
+  if(best) onTarget(best);
+});
+$('zoomIn').addEventListener('click', ()=>{ zoom = Math.min(3, zoom+0.5); renderBoard(); scrollToMine(); });
+$('zoomOut').addEventListener('click', ()=>{ zoom = Math.max(1, zoom-0.5); renderBoard(); });
+function scrollToMine(){ const w = $('boardWrap'); w.scrollLeft = (w.scrollWidth - w.clientWidth)/2; w.scrollTop = w.scrollHeight; }
+
+// ================= PLAYING A CARD =================
+// sel = {idx, card, rank, moves, stage:'pick1'|'pick2'|'target'|'burn', first:[peg,n,dir], peg}
+function highlightSet(){
+  const out = {pegs:new Set(), exit:null, exitSeat:null};
+  if(!sel || !sel.moves) return out;
+  if(sel.stage==='pick1'){
+    sel.moves.forEach(m => out.pegs.add(m.k==='step' ? m.steps[0][0] : m.p));
+  } else if(sel.stage==='pick2'){
+    sel.moves.filter(m => m.k==='step' && m.steps.length===2 && sameStep(m.steps[0], sel.first)).forEach(m => out.pegs.add(m.steps[1][0]));
+  } else if(sel.stage==='target'){
+    sel.moves.filter(m => m.k==='joker' && m.p===sel.peg).forEach(m => out.pegs.add(m.t));
+    if(sel.moves.some(m => m.k==='out' && m.p===sel.peg)){ out.exit = sel.peg; out.exitSeat = state.pegs[sel.peg].s; }
+  }
+  return out;
+}
+function sameStep(a,b){ return a[0]===b[0] && a[1]===b[1] && a[2]===b[2]; }
+function pegName(id){ const p = state.pegs[id]; return state.seats[p.s].color; }
+
+async function selectCard(idx){
+  if(!state || !state.isMyTurn) return;
+  const card = state.hand[idx];
+  if(sel && sel.idx===idx){ clearSel(); return; }
+  if(state.mustBurn){
+    sel = {idx, card, rank:rankOf(card), stage:'burn'};
+    renderSel(); renderHand(); return;
+  }
+  if(!state.playable[idx]){ toast('That card has no move right now.'); return; }
+  try{
+    const data = await api('moves', {card: idx});
+    sel = {idx, card, rank:rankOf(card), moves:data.moves, stage:'pick1'};
+  }catch(e){ return; }
+  renderSel(); renderHand(); renderBoard();
+}
+function clearSel(){ sel = null; closeModal(); renderSel(); if(state && state.status!=='waiting'){ renderHand(); renderBoard(); } }
+$('btnCancel').addEventListener('click', clearSel);
+$('btnBurn').addEventListener('click', async ()=>{
+  if(!sel) return;
+  try{ const v = await api('burn', {card: sel.idx}); sel = null; applyState(v, true); }catch(e){}
+});
+
+function renderSel(){
+  const bar = $('selBar');
+  if(!sel){ bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  $('btnBurn').classList.toggle('hidden', sel.stage!=='burn');
+  const c = cardInfo(sel.card), nm = c.joker ? 'Joker' : c.label + c.sym;
+  let t = '';
+  if(sel.stage==='burn') t = `Burn ${nm}? None of your cards can move.`;
+  else if(sel.stage==='pick1'){
+    if(sel.rank==='JK') t = 'Joker: tap your peg (or a partner\'s) to move.';
+    else if(sel.rank==='7') t = '7: tap the first peg to move.';
+    else if(sel.rank==='9') t = '9: tap the first peg (one goes forward, one goes back).';
+    else t = `${nm}: tap a glowing peg to move it.`;
+  } else if(sel.stage==='pick2'){
+    const left = (sel.rank==='7'?7:9) - sel.first[1];
+    t = `Now tap the peg to move ${left} ${sel.first[2]>0 ? (sel.rank==='9'?'backward':'forward') : 'forward'}.`;
+  } else if(sel.stage==='target'){
+    t = 'Tap the peg to jump onto' + (highlightSet().exit!==null ? ', or the blue hole to come out of Start.' : '.');
+  }
+  $('selText').textContent = t;
+}
+
+function onTarget(t){
+  if(!sel) return;
+  if(sel.stage==='pick1') return pickFirst(t.id);
+  if(sel.stage==='pick2'){
+    const m = sel.moves.find(m => m.k==='step' && m.steps.length===2 && sameStep(m.steps[0], sel.first) && m.steps[1][0]===t.id);
+    if(m) submit(m);
+    return;
+  }
+  if(sel.stage==='target'){
+    if(t.kind==='exit'){ submit({k:'out', p:sel.peg}); return; }
+    const m = sel.moves.find(m => m.k==='joker' && m.p===sel.peg && m.t===t.id);
+    if(m) submit(m);
+  }
+}
+function pickFirst(pid){
+  const mine = sel.moves.filter(m => (m.k==='step' ? m.steps[0][0] : m.p) === pid);
+  if(!mine.length) return;
+  if(sel.rank==='JK'){
+    const jumps = mine.filter(m => m.k==='joker');
+    if(!jumps.length){ submit(mine[0]); return; }   // only option: come out
+    sel.stage = 'target'; sel.peg = pid; renderSel(); renderBoard(); return;
+  }
+  if(sel.rank==='7' || sel.rank==='9'){
+    const opts = [];
+    mine.forEach(m => { const f = m.steps[0]; if(!opts.some(o => o[1]===f[1] && o[2]===f[2])) opts.push(f); });
+    if(opts.length===1) return chooseFirst(opts[0]);
+    openAmountModal(pid, opts); return;
+  }
+  submit(mine[0]);
+}
+function chooseFirst(step){
+  closeModal();
+  const single = sel.moves.find(m => m.k==='step' && m.steps.length===1 && sameStep(m.steps[0], step));
+  if(single){ submit(single); return; }
+  sel.first = step; sel.stage = 'pick2'; renderSel(); renderBoard();
+}
+function openAmountModal(pid, opts){
+  const is9 = sel.rank==='9';
+  let h = `<h2>${is9?'9':'7'}: move the ${esc(pegName(pid))} peg how far?</h2>`;
+  if(is9){
+    h += '<p class="hint">One peg goes forward and the other goes backward; the second peg moves the rest.</p>';
+    [[1,'Forward'],[-1,'Backward']].forEach(([d,lbl]) => {
+      const list = opts.filter(o => o[2]===d).sort((a,b)=>a[1]-b[1]);
+      if(!list.length) return;
+      h += `<div class="dirlabel">${lbl}</div><div class="numgrid">` + list.map(o=>`<button data-n="${o[1]}" data-d="${d}">${o[1]}</button>`).join('') + '</div>';
+    });
+  } else {
+    h += '<p class="hint">Pick 7 to move just this peg, or less to split the rest onto a second peg.</p>';
+    h += '<div class="numgrid">' + opts.sort((a,b)=>a[1]-b[1]).map(o=>`<button data-n="${o[1]}" data-d="1">${o[1]}</button>`).join('') + '</div>';
+  }
+  h += '<button class="btn-secondary" style="width:100%" id="modalCancel">Cancel</button>';
+  $('modal').innerHTML = h; $('modalBack').classList.remove('hidden');
+  $('modal').querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', ()=> chooseFirst([pid, Number(b.dataset.n), Number(b.dataset.d)])));
+  $('modalCancel').addEventListener('click', closeModal);
+}
+function closeModal(){ $('modalBack').classList.add('hidden'); }
+async function submit(move){
+  if(busy) return; busy = true;
+  try{ const v = await api('play', {card: sel.idx, move}); sel = null; closeModal(); applyState(v, true); }
+  catch(e){ clearSel(); }
+  finally{ busy = false; }
+}
+
+// ================= RENDERING =================
+function renderHand(){
+  const st = state;
+  $('hand').innerHTML = st.hand.map((card, i) => {
+    const c = cardInfo(card);
+    const dim = st.isMyTurn && !st.mustBurn && st.playable[i] === false;
+    const cls = ['pcard', c.red?'red':'', c.joker?'joker':'', dim?'dim':'', sel && sel.idx===i ? 'sel':''].join(' ');
+    return `<div class="${cls}" data-i="${i}">${c.joker ? `<span class="s">🃏</span>Joker` : `${esc(c.label)}<span class="s">${c.sym}</span>`}</div>`;
+  }).join('');
+}
+$('hand').addEventListener('click', e => { const d = e.target.closest('.pcard'); if(d) selectCard(Number(d.dataset.i)); });
+
+function teamWords(st){
+  const me = st.seats[st.me];
+  if(st.teamMode==='solo') return 'Everyone for themselves';
+  const partners = st.seats.filter(s => s.isPartner).map(s => `${esc(s.name)} (${s.color})`);
+  return 'Partner' + (partners.length>1?'s':'') + ': ' + partners.join(', ');
+}
+function renderPlayers(){
+  const st = state;
+  let h = '';
+  for(let k=0; k<st.numSeats; k++){
+    const s = st.seats[k];
+    const rel = s.isMe ? '<span class="tag you">You</span>' : (s.isPartner ? '<span class="tag partner">Partner</span>' : '<span class="tag opp">Opponent</span>');
+    h += `<div class="prow ${st.status==='playing' && st.turn===k ? 'turn':''}">
+      <span class="swatch" style="background:${s.hex}"></span>
+      <span class="name">${esc(s.name)} <span class="stat">${s.color}${s.bot?' · Computer':''}${st.dealer===k?' · Dealer':''}</span></span>
+      ${rel}
+      <span class="stat">Played ${miniCard(s.topPlayed)}</span>
+      <span class="stat">Burn ${s.burnCount}/5</span>
+      <span class="stat">Home ${s.homeCount}/5</span>
+    </div>`;
+  }
+  $('players').innerHTML = h;
+  $('log').innerHTML = st.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
+}
+function renderWait(){
+  const st = state;
+  $('waitRoomCode').textContent = st.room;
+  $('waitSeats').innerHTML = st.seats.map(s => `<div class="seat-row"><span class="swatch" style="background:${s.hex}"></span><span class="grow">${esc(s.joined ? s.name : 'Open seat')} <span class="stat">${s.color}</span></span>${s.bot ? '<span class="tag">Computer</span>' : (s.joined ? '<span class="tag partner">Joined</span>' : '<span class="tag">Waiting</span>')}</div>`).join('');
+  const need = st.seats.filter(s => !s.joined).length;
+  $('waitMessage').textContent = need ? `Waiting for ${need} more ${need===1?'person':'people'}. The cards are dealt as soon as everyone has joined.` : 'Everyone is here. Dealing…';
+}
+function renderGame(){
+  const st = state, me = st.seats[st.me];
+  $('mePill').innerHTML = `<span class="swatch" style="background:${me.hex}"></span> You are ${me.color}`;
+  $('teamPill').textContent = teamWords(st).replace(/&amp;/g,'&');
+  $('roomPill').textContent = st.room;
+  $('drawCount').textContent = st.drawCount;
+  const banner = $('turnBanner');
+  if(st.status==='finished'){
+    banner.className = 'turn-banner'; banner.textContent = 'Game over';
+  } else if(st.isMyTurn){
+    banner.className = 'turn-banner ' + (st.mustBurn ? 'burn' : 'mine');
+    banner.textContent = st.mustBurn ? `${me.name}, no card can move. Tap a card to burn it.` : `${me.name}, your turn: pick a card.`;
+  } else {
+    const t = st.seats[st.turn];
+    banner.className = 'turn-banner';
+    banner.textContent = `Waiting for ${t.name} (${t.color})${t.bot ? ', computer is thinking' : ''}…`;
+  }
+  if(st.isMyTurn && !wasMyTurn) speak(me.name + ", it's your turn");
+  wasMyTurn = st.isMyTurn;
+  const win = $('winnerBox');
+  if(st.status==='finished'){
+    const winners = st.seats.filter(s => s.team===st.winnerTeam);
+    const mine = winners.some(s => s.isMe);
+    $('winnerText').textContent = (mine ? '🎉 You win! ' : '') + winners.map(s => `${s.name} (${s.color})`).join(' and ') + (winners.length>1 ? ' win!' : ' wins!');
+    win.classList.remove('hidden');
+  } else win.classList.add('hidden');
+  renderHand(); renderPlayers(); renderBoard(); renderSel();
+}
+
+function applyState(v, force){
+  const changed = force || !state || v.version !== lastVersion;
+  const firstGame = !state || state.status==='waiting';
+  state = v; lastVersion = v.version;
+  if(!changed) return;
+  if(sel){ sel = null; closeModal(); }   // the game moved on: drop any half-made move
+  if(v.status==='waiting'){ showScreen('waitScreen'); renderWait(); return; }
+  showScreen('gameScreen');
+  // 6 or 8 boards are small on a phone: start zoomed in on your own board
+  if(firstGame) zoom = (v.boards >= 6 && (window.innerWidth||1000) < 700) ? 1.5 : 1;
+  renderGame();
+  if(firstGame && zoom>1) scrollToMine();
+}
+async function refresh(){
+  if(!room || !token) return;
+  try{
+    const v = await api('state', {}, true);
+    if(busy) return;
+    applyState(v, false);
+  }catch(e){
+    if(e.status===400 || e.status===403){ toast(e.message); leaveGame(); }
+  }
+}
+function startPolling(){
+  refresh();
+  if(pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(refresh, 1500);
+}
+
+$('btnSound').textContent = soundOn ? '🔊 Sound On' : '🔇 Sound Off';
+$('btnSound').addEventListener('click', ()=>{
+  soundOn = !soundOn; localStorage.setItem('pjSound', soundOn?'on':'off');
+  $('btnSound').textContent = soundOn ? '🔊 Sound On' : '🔇 Sound Off';
+});
+async function resetGame(){
+  if(!confirm('Start a new game? Everyone\'s pegs go back to Start and the dealer moves to the next player.')) return;
+  try{ const v = await api('reset'); sel = null; applyState(v, true); }catch(e){}
+}
+$('btnReset').addEventListener('click', resetGame);
+$('btnPlayAgain').addEventListener('click', resetGame);
+
+if(room && token){ showScreen('waitScreen'); startPolling(); }
+</script>
+</body>
+</html>

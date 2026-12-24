@@ -1,0 +1,249 @@
+<?php
+// Pegs and Jokers Online - game API
+// All requests: POST JSON to api.php?action=...
+// The server is in charge: it holds every hand and checks every move.
+// A player only ever receives their OWN cards.
+
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+set_exception_handler(function ($e) {
+    http_response_code(500);
+    echo json_encode(['error' => 'Server error: ' . get_class($e) . ': ' . $e->getMessage()]);
+});
+register_shutdown_function(function () {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+        if (!headers_sent()) { http_response_code(500); header('Content-Type: application/json'); }
+        echo json_encode(['error' => 'Server error: ' . $err['message']]);
+    }
+});
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/engine.php';
+
+const BOT_DELAY_SECONDS = 1.3;   // pause before a computer player takes its turn
+
+function json_input() {
+    $raw = file_get_contents('php://input');
+    return json_decode($raw, true) ?: [];
+}
+function respond($data) { echo json_encode($data); exit; }
+function fail($msg, $code = 400) {
+    $db = get_db();
+    if ($db->inTransaction()) $db->rollBack();
+    http_response_code($code);
+    respond(['error' => $msg]);
+}
+function room_code() {
+    $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $code = '';
+    for ($i = 0; $i < 5; $i++) $code .= $chars[random_int(0, strlen($chars) - 1)];
+    return $code;
+}
+function clean_name($n, $slot) {
+    $n = trim(preg_replace('/[^\p{L}\p{N} .\'-]/u', '', (string)$n));
+    $n = mb_substr($n, 0, 20);
+    return $n !== '' ? $n : 'Player ' . $slot;
+}
+function token() { return bin2hex(random_bytes(12)); }
+
+// ---------- load / save ----------
+function load_game($room, $lock = false) {
+    $db = get_db();
+    $sql = 'SELECT state FROM pegs_games WHERE room_code = ?';
+    if ($lock && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') $sql .= ' FOR UPDATE';
+    $stmt = $db->prepare($sql);
+    $stmt->execute([$room]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) fail('Game not found. Check the code.');
+    return json_decode($row['state'], true);
+}
+function save_game($room, $st) {
+    get_db()->prepare('UPDATE pegs_games SET state = ?, version = ? WHERE room_code = ?')
+        ->execute([json_encode($st), $st['version'], $room]);
+}
+function identify($st, $token) {
+    if ($token) foreach ($st['seats'] as $s => $seat) if (!$seat['bot'] && $seat['token'] === $token) return $s;
+    fail('You are not seated in this game', 403);
+}
+function begin() { get_db()->beginTransaction(); }
+function commit() { get_db()->commit(); }
+
+// ---------- what one player is allowed to see ----------
+function build_view($room, $st, $me) {
+    $myTeam = $st['seats'][$me]['team'];
+    $seats = [];
+    foreach ($st['seats'] as $s => $seat) {
+        $home = 0;
+        foreach ($st['pegs'] as $p) if ($p['s'] === $s && $p['a'] === 'H') $home++;
+        $color = PJ_COLORS[$seat['board']];
+        $seats[] = [
+            'seat' => $s,
+            'name' => $seat['name'] ?: ('Seat ' . ($s + 1)),
+            'bot' => $seat['bot'],
+            'joined' => $seat['joined'],
+            'board' => $seat['board'],
+            'team' => $seat['team'],
+            'color' => $color['name'],
+            'hex' => $color['hex'],
+            'isMe' => $s === $me,
+            'isPartner' => $s !== $me && $seat['team'] === $myTeam,
+            'handCount' => count($seat['hand']),
+            'topPlayed' => $seat['played'] ? end($seat['played']) : null,
+            'burnCount' => count($seat['burn']),
+            'homeCount' => $home,
+        ];
+    }
+    $isMyTurn = $st['status'] === 'playing' && $st['turn'] === $me;
+    $playable = $isMyTurn ? pj_playable_flags($st, $me) : [];
+    $pegs = [];
+    foreach ($st['pegs'] as $id => $p) $pegs[] = ['id' => $id, 's' => $p['s'], 'a' => $p['a'], 'i' => $p['i']];
+    $lm = $st['lastMove'];
+    return [
+        'room' => $room,
+        'me' => $me,
+        'status' => $st['status'],
+        'numSeats' => $st['numSeats'],
+        'boards' => $st['boards'],
+        'teamMode' => $st['teamMode'],
+        'handSize' => $st['handSize'],
+        'colors' => PJ_COLORS,
+        'boardColors' => array_map(function ($b) { return PJ_COLORS[$b]; }, range(0, $st['boards'] - 1)),
+        'seats' => $seats,
+        'pegs' => $pegs,
+        'hand' => $st['seats'][$me]['hand'],
+        'playable' => $playable,
+        'mustBurn' => $isMyTurn && !in_array(true, $playable, true),
+        'dealer' => $st['dealer'],
+        'turn' => $st['turn'],
+        'isMyTurn' => $isMyTurn,
+        'drawCount' => count($st['draw']),
+        'log' => $st['log'],
+        'lastMove' => $lm ? ['seat' => $lm['seat'], 'card' => $lm['card'], 'before' => $lm['before']] : null,
+        'winnerTeam' => $st['winnerTeam'],
+        'game' => $st['game'],
+        'version' => $st['version'],
+    ];
+}
+
+// ---------- computer players ----------
+// Called on every poll: if it's a computer's turn and it has waited long enough, it plays.
+function maybe_bot_turn($room) {
+    $st = load_game($room);
+    if ($st['status'] !== 'playing' || !$st['seats'][$st['turn']]['bot']) return $st;
+    if (microtime(true) - $st['lastActionAt'] < BOT_DELAY_SECONDS) return $st;
+    begin();
+    $st = load_game($room, true);   // re-read under lock so two pollers can't both move
+    if ($st['status'] === 'playing' && $st['seats'][$st['turn']]['bot']
+        && microtime(true) - $st['lastActionAt'] >= BOT_DELAY_SECONDS) {
+        $err = pj_bot_turn($st, $st['turn']);
+        if ($err === null) save_game($room, $st);
+    }
+    commit();
+    return $st;
+}
+
+// ================= ROUTES =================
+$action = $_GET['action'] ?? '';
+$in = json_input();
+$room = strtoupper(trim((string)($in['room'] ?? '')));
+$tok = (string)($in['token'] ?? '');
+
+if ($action === 'create') {
+    $types = $in['seats'] ?? ['human', 'human'];
+    if (!is_array($types) || !in_array(count($types), [2, 4, 6, 8], true)) fail('Pick 2, 4, 6 or 8 seats');
+    $types = array_map(function ($t) { return $t === 'bot' ? 'bot' : 'human'; }, array_values($types));
+    $types[0] = 'human';                       // the person creating the game sits in seat 1
+    $st = pj_new_state($types, (string)($in['teamMode'] ?? 'solo'));
+    $myTok = token();
+    $st['seats'][0]['token'] = $myTok;
+    $st['seats'][0]['name'] = clean_name($in['name'] ?? '', 1);
+    $st['seats'][0]['joined'] = true;
+    if (!in_array('human', array_slice($types, 1), true)) pj_start_game($st);   // only computers to wait for
+    $db = get_db();
+    do {
+        $code = room_code();
+        $exists = $db->prepare('SELECT 1 FROM pegs_games WHERE room_code = ?');
+        $exists->execute([$code]);
+    } while ($exists->fetch());
+    $db->prepare('INSERT INTO pegs_games (room_code, state, version) VALUES (?, ?, ?)')
+       ->execute([$code, json_encode($st), $st['version']]);
+    respond(['room' => $code, 'token' => $myTok, 'seat' => 0]);
+}
+
+if ($action === 'join') {
+    if (!$room) fail('Enter the game code');
+    begin();
+    $st = load_game($room, true);
+    $slot = null;
+    foreach ($st['seats'] as $s => $seat) if (!$seat['bot'] && !$seat['joined']) { $slot = $s; break; }
+    if ($slot === null) fail('That game is already full');
+    $newTok = token();
+    $st['seats'][$slot]['token'] = $newTok;
+    $st['seats'][$slot]['name'] = clean_name($in['name'] ?? '', $slot + 1);
+    $st['seats'][$slot]['joined'] = true;
+    $st['version']++;
+    $allIn = true;
+    foreach ($st['seats'] as $seat) if (!$seat['joined']) $allIn = false;
+    if ($allIn) pj_start_game($st);            // everyone is here: deal
+    save_game($room, $st);
+    commit();
+    respond(['room' => $room, 'token' => $newTok, 'seat' => $slot]);
+}
+
+if ($action === 'state') {
+    $st = maybe_bot_turn($room);
+    $me = identify($st, $tok);
+    respond(build_view($room, $st, $me));
+}
+
+if ($action === 'moves') {
+    $st = load_game($room);
+    $me = identify($st, $tok);
+    if ($st['status'] !== 'playing' || $st['turn'] !== $me) fail("It's not your turn");
+    $idx = (int)($in['card'] ?? -1);
+    $hand = $st['seats'][$me]['hand'];
+    if (!isset($hand[$idx])) fail('That card is not in your hand');
+    $moves = array_map(function ($m) { return $m['move']; }, pj_legal_moves($st, $me, $hand[$idx]));
+    respond(['card' => $idx, 'moves' => $moves]);
+}
+
+if ($action === 'play' || $action === 'burn') {
+    begin();
+    $st = load_game($room, true);
+    $me = identify($st, $tok);
+    $idx = (int)($in['card'] ?? -1);
+    if ($action === 'play') {
+        $move = $in['move'] ?? null;
+        if (!is_array($move) || !isset($move['k'])) fail('No move given');
+        // normalise numbers so the move compares cleanly with the server's list
+        if ($move['k'] === 'step') {
+            $move = ['k' => 'step', 'steps' => array_map(function ($s) { return [(int)$s[0], (int)$s[1], (int)$s[2]]; }, (array)($move['steps'] ?? []))];
+        } elseif ($move['k'] === 'out') {
+            $move = ['k' => 'out', 'p' => (int)($move['p'] ?? -1)];
+        } else {
+            $move = ['k' => 'joker', 'p' => (int)($move['p'] ?? -1), 't' => (int)($move['t'] ?? -1)];
+        }
+        $err = pj_play($st, $me, $idx, $move);
+    } else {
+        $err = pj_burn($st, $me, $idx);
+    }
+    if ($err !== null) fail($err);
+    save_game($room, $st);
+    commit();
+    respond(build_view($room, $st, $me));
+}
+
+if ($action === 'reset') {
+    begin();
+    $st = load_game($room, true);
+    $me = identify($st, $tok);
+    if ($st['status'] === 'waiting') fail('Everyone has to join before a game can start');
+    pj_start_game($st);                         // dealer moves to the next seat
+    pj_log($st, pj_seat_label($st, $me) . ' started a new game.');
+    $st['version']++;
+    save_game($room, $st);
+    commit();
+    respond(build_view($room, $st, $me));
+}
+
+fail('Unknown action');

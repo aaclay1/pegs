@@ -341,7 +341,7 @@ function renderBoard(){
   const st = state, g = geom(st), svg = $('board');
   const pad = 5.5*S, ext = g.R + pad;
   svg.setAttribute('viewBox', `${-ext} ${-ext} ${2*ext} ${2*ext}`);
-  svg.style.width = (100*zoom) + '%';
+  svg.style.width = `min(${100*zoom}%, ${74*zoom}vh)`;   // fit the screen; + and − zoom in and out
   let h = '';
   // board bands
   for(let b=0; b<g.B; b++){
@@ -370,7 +370,10 @@ function renderBoard(){
     const b = seat.board, m = g.hole(b, HOLES/2), n = g.inward(b), p = [m[0]-n[0]*2.6*S, m[1]-n[1]*2.6*S];
     const isTurn = st.status==='playing' && st.turn===seat.seat;
     const label = (isTurn?'▶ ':'') + seat.name + (seat.isMe?' (you)':'') + (st.dealer===seat.seat?' · Dealer':'');
-    h += `<text x="${p[0]}" y="${p[1]}" text-anchor="middle" dominant-baseline="middle" font-size="${1.45*S}" font-family="Inter,sans-serif" font-weight="700" fill="${isTurn?'#ffe08a':'#f4efdf'}" stroke="rgba(0,0,0,0.6)" stroke-width="${0.25*S}" paint-order="stroke">${esc(label)}</text>`;
+    // run the name along the board's edge, kept upright
+    const al = g.along(b); let ang = Math.atan2(al[1], al[0])*180/Math.PI;
+    if(ang > 90) ang -= 180; if(ang < -90) ang += 180;
+    h += `<text transform="rotate(${ang} ${p[0]} ${p[1]})" x="${p[0]}" y="${p[1]}" text-anchor="middle" dominant-baseline="middle" font-size="${1.45*S}" font-family="Inter,sans-serif" font-weight="700" fill="${isTurn?'#ffe08a':'#f4efdf'}" stroke="rgba(0,0,0,0.6)" stroke-width="${0.25*S}" paint-order="stroke">${esc(label)}</text>`;
   }
   // which pegs moved last turn
   const moved = new Set();

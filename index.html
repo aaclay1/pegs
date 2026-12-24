@@ -380,12 +380,12 @@ function renderBoard(){
   if(st.lastMove && st.lastMove.before){
     st.pegs.forEach(p => { const bf = st.lastMove.before[p.id]; if(bf && (bf[0]!==p.a || bf[1]!==p.i)) moved.add(p.id); });
   }
-  const hl = highlightSet();
+  const hl = anim ? {pegs:new Set(), exit:null} : highlightSet();
   clickTargets = [];
   for(const p of st.pegs){
-    const pos = pegPos(st, g, p), col = st.seats[p.s].hex;
+    const pos = (anim && anim[p.id]) || pegPos(st, g, p), col = st.seats[p.s].hex;
     const dark = col === '#1e1e1e';
-    if(moved.has(p.id)) h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.72*S}" fill="none" stroke="#fff" stroke-width="${0.1*S}" stroke-dasharray="${0.3*S} ${0.2*S}" opacity="0.8"/>`;
+    if(moved.has(p.id) && !anim) h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.72*S}" fill="none" stroke="#fff" stroke-width="${0.1*S}" stroke-dasharray="${0.3*S} ${0.2*S}" opacity="0.8"/>`;
     h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.44*S}" fill="${col}" stroke="${dark?'#ddd':'#111'}" stroke-width="${0.12*S}"/>`;
     h += `<circle cx="${pos[0]-0.13*S}" cy="${pos[1]-0.13*S}" r="${0.12*S}" fill="rgba(255,255,255,0.55)"/>`;
     if(hl.pegs.has(p.id)){
@@ -412,6 +412,66 @@ $('board').addEventListener('click', e => {
 $('zoomIn').addEventListener('click', ()=>{ zoom = Math.min(3, zoom+0.5); renderBoard(); scrollToMine(); });
 $('zoomOut').addEventListener('click', ()=>{ zoom = Math.max(1, zoom-0.5); renderBoard(); });
 function scrollToMine(){ const w = $('boardWrap'); w.scrollLeft = (w.scrollWidth - w.clientWidth)/2; w.scrollTop = w.scrollHeight; }
+
+// ================= SHOWING EACH MOVE =================
+// When a card is played, the moving peg steps through every hole it passes,
+// then any peg it bumped slides to where it goes (Start, or outside its Home).
+let anim = null, animating = false;
+const HOP_MS = 170;
+function pathHoles(st, peg, n, dir){
+  const L = st.boards*HOLES, board = st.seats[peg.s].board;
+  const startT = board*HOLES + K_START, homeT = board*HOLES + K_HOME, H = L - 5;
+  const out = [];
+  if(peg.a === 'H'){ for(let k=1;k<=n;k++) out.push({s:peg.s, a:'H', i:peg.i+k}); return out; }
+  if(peg.a !== 'T') return out;
+  if(dir < 0){ for(let k=1;k<=n;k++) out.push({s:peg.s, a:'T', i:((peg.i-k)%L+L)%L}); return out; }
+  const pr = ((peg.i - startT)%L + L)%L;
+  if(pr <= H && pr + n > H){
+    for(let k=1;k<=H-pr;k++) out.push({s:peg.s, a:'T', i:(peg.i+k)%L});
+    for(let h=0; h<=pr+n-H-1; h++) out.push({s:peg.s, a:'H', i:h});
+    return out;
+  }
+  for(let k=1;k<=n;k++) out.push({s:peg.s, a:'T', i:(peg.i+k)%L});
+  return out;
+}
+function buildFrames(st){
+  const g = geom(st), lm = st.lastMove, mv = lm.move, frames = [], cur = {}, pos = {};
+  st.pegs.forEach(p => { const b = lm.before[p.id]; cur[p.id] = {s:p.s, a:b[0], i:b[1]}; pos[p.id] = pegPos(st, g, cur[p.id]); });
+  const push = () => frames.push(Object.assign({}, pos));
+  const glide = (id, to, steps) => { const from = pos[id]; for(let f=1; f<=steps; f++){ pos[id] = [from[0]+(to[0]-from[0])*f/steps, from[1]+(to[1]-from[1])*f/steps]; push(); } };
+  push();
+  if(mv.k === 'step'){
+    for(const [pid, n, dir] of mv.steps)
+      for(const hop of pathHoles(st, cur[pid], n, dir)){ cur[pid] = hop; pos[pid] = pegPos(st, g, hop); push(); }
+  } else if(mv.k === 'out'){
+    glide(mv.p, g.track(st.seats[cur[mv.p].s].board*HOLES + K_START), 3);
+  } else if(mv.k === 'joker'){
+    glide(mv.p, pos[mv.t], 5);
+  }
+  // pegs that were bumped (or anything else that changed) slide to where they ended up
+  const finals = {}; let any = false;
+  st.pegs.forEach(p => { const f = pegPos(st, g, p); finals[p.id] = f; if(Math.hypot(f[0]-pos[p.id][0], f[1]-pos[p.id][1]) > 0.5) any = true; });
+  if(any){
+    const from = Object.assign({}, pos);
+    for(let f=1; f<=4; f++){ st.pegs.forEach(p => { const a = from[p.id], b = finals[p.id]; pos[p.id] = [a[0]+(b[0]-a[0])*f/4, a[1]+(b[1]-a[1])*f/4]; }); push(); }
+  }
+  return frames;
+}
+function playMove(st, done){
+  let frames;
+  try{ frames = buildFrames(st); }catch(e){ frames = []; }
+  if(frames.length < 2){ done(); return; }
+  animating = true;
+  let k = 0;
+  const step = () => {
+    if(state !== st){ anim = null; animating = false; done(); return; }   // a newer state took over
+    anim = frames[k++];
+    renderBoard();
+    if(k < frames.length) setTimeout(step, HOP_MS);
+    else setTimeout(() => { anim = null; animating = false; renderBoard(); done(); }, HOP_MS);
+  };
+  step();
+}
 
 // ================= PLAYING A CARD =================
 // sel = {idx, card, rank, moves, stage:'pick1'|'pick2'|'target'|'burn', first:[peg,n,dir], peg}
@@ -613,6 +673,7 @@ function renderGame(){
 function applyState(v, force){
   const changed = force || !state || v.version !== lastVersion;
   const firstGame = !state || state.status==='waiting';
+  const prevVersion = state ? state.version : null;
   state = v; lastVersion = v.version;
   if(!changed) return;
   if(sel){ sel = null; closeModal(); }   // the game moved on: drop any half-made move
@@ -620,14 +681,20 @@ function applyState(v, force){
   showScreen('gameScreen');
   // 6 or 8 boards are small on a phone: start zoomed in on your own board
   if(firstGame) zoom = (v.boards >= 6 && (window.innerWidth||1000) < 700) ? 1.5 : 1;
+  const showMove = !firstGame && prevVersion !== null && v.version > prevVersion && v.lastMove && v.lastMove.move && v.lastMove.move.k !== 'burn';
+  if(showMove){
+    try{ const f = buildFrames(v); anim = f[0]; }catch(e){ anim = null; }
+  }
   renderGame();
   if(firstGame && zoom>1) scrollToMine();
+  if(showMove) playMove(v, () => {});
 }
 async function refresh(){
   if(!room || !token) return;
   try{
+    if(animating) return;
     const v = await api('state', {}, true);
-    if(busy) return;
+    if(busy || animating) return;
     applyState(v, false);
   }catch(e){
     if(e.status===400 || e.status===403){ toast(e.message); leaveGame(); }

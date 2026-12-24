@@ -131,7 +131,7 @@ function build_view($room, $st, $me) {
         'isMyTurn' => $isMyTurn,
         'drawCount' => count($st['draw']),
         'log' => $st['log'],
-        'lastMove' => $lm ? ['seat' => $lm['seat'], 'card' => $lm['card'], 'before' => $lm['before']] : null,
+        'lastMove' => $lm ? ['seat' => $lm['seat'], 'card' => $lm['card'], 'move' => $lm['move'], 'before' => $lm['before']] : null,
         'winnerTeam' => $st['winnerTeam'],
         'game' => $st['game'],
         'version' => $st['version'],

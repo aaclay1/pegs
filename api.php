@@ -22,6 +22,19 @@ require_once __DIR__ . '/engine.php';
 
 const BOT_DELAY_SECONDS = 1.3;   // pause before a computer player takes its turn
 
+// Makes the game table the first time the site runs, so importing schema.sql is optional.
+function ensure_table() {
+    $db = get_db();
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') return;
+    $db->exec("CREATE TABLE IF NOT EXISTS pegs_games (
+        room_code  VARCHAR(6) PRIMARY KEY,
+        state      MEDIUMTEXT NOT NULL,
+        version    INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
 function json_input() {
     $raw = file_get_contents('php://input');
     return json_decode($raw, true) ?: [];
@@ -144,6 +157,7 @@ function maybe_bot_turn($room) {
 
 // ================= ROUTES =================
 $action = $_GET['action'] ?? '';
+ensure_table();
 $in = json_input();
 $room = strtoupper(trim((string)($in['room'] ?? '')));
 $tok = (string)($in['token'] ?? '');

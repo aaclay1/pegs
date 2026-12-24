@@ -22,7 +22,8 @@ Live multiplayer Pegs and Jokers with your house rules. PHP + MySQL, same setup 
    Turn on auto-deploy if you want pushes to go live by themselves.
 3. **Database:** you can reuse the Cross Crib database (the table name is different), or make a
    new one in hPanel → Databases → MySQL Databases. Then open **phpMyAdmin**, pick the database,
-   and **Import** `schema.sql` (or paste it into the SQL tab).
+   and **Import** `schema.sql` (or paste it into the SQL tab). This is optional: the site
+   makes the `pegs_games` table by itself the first time it runs.
 4. **config.local.php:** in File Manager, in the subdomain's folder next to `config.php`, create
    `config.local.php` with your database details:
    ```php

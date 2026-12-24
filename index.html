@@ -95,6 +95,13 @@
   .numgrid{display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px;}
   .numgrid button{width:48px; height:48px; font-size:1.2rem; background:var(--gold-bright); color:var(--felt-dark);}
   .dirlabel{font-size:0.85rem; color:var(--cream-dim); margin-top:6px;}
+  .rules{max-width:560px; max-height:86vh; overflow:auto;}
+  .rules h3{font-family:'Fraunces',serif; color:var(--gold-bright); margin:16px 0 6px; font-size:1.05rem;}
+  .rules p, .rules li{font-size:0.88rem; line-height:1.5; color:var(--cream);}
+  .rules ul{padding-left:20px; margin:4px 0;}
+  .rules table{width:100%; border-collapse:collapse; font-size:0.85rem;}
+  .rules td{padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top;}
+  .rules td:first-child{font-family:'Fraunces',serif; font-weight:700; color:var(--gold-bright); white-space:nowrap; width:70px;}
   .toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#2b2b2b; color:#fff; padding:10px 16px; border-radius:10px; font-size:0.9rem; opacity:0; transition:opacity .25s; z-index:60; pointer-events:none; max-width:90%; text-align:center;}
   .toast.show{opacity:1;}
   .winner{text-align:center; padding:16px; border-radius:var(--radius); background:var(--gold-bright); color:var(--felt-dark); margin-bottom:12px;}
@@ -107,6 +114,7 @@
 <!-- LOBBY -->
 <div class="screen" id="lobbyScreen">
   <h1 class="title">Pegs &amp; <span style="color:var(--gold-bright)">Jokers</span></h1>
+  <button class="btn-secondary" style="width:100%; margin-bottom:14px;" id="btnRules1">📖 How to Play</button>
   <div class="card-panel">
     <label for="playerName" style="margin-top:0">Your Name</label>
     <input type="text" id="playerName" maxlength="20" placeholder="e.g. Tony" autocomplete="given-name">
@@ -175,6 +183,7 @@
   <div class="card-panel"><div class="log" id="log"></div></div>
 
   <div class="row-btns">
+    <button class="btn-secondary" id="btnRules2">📖 How to Play</button>
     <button class="btn-secondary" id="btnSound">🔊 Sound On</button>
     <button class="btn-secondary" id="btnReset">Reset Game</button>
     <button class="btn-secondary" id="btnLeave2">Leave Game</button>
@@ -586,7 +595,7 @@ function openAmountModal(pid, opts){
     h += '<div class="numgrid">' + opts.sort((a,b)=>a[1]-b[1]).map(o=>`<button data-n="${o[1]}" data-d="1">${o[1]}</button>`).join('') + '</div>';
   }
   h += '<button class="btn-secondary" style="width:100%" id="modalCancel">Cancel</button>';
-  $('modal').innerHTML = h; $('modalBack').classList.remove('hidden');
+  $('modal').classList.remove('rules'); $('modal').innerHTML = h; $('modalBack').classList.remove('hidden');
   $('modal').querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', ()=> chooseFirst([pid, Number(b.dataset.n), Number(b.dataset.d)])));
   $('modalCancel').addEventListener('click', closeModal);
 }
@@ -705,6 +714,83 @@ function startPolling(){
   if(pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(refresh, 1500);
 }
+
+// ================= HOW TO PLAY =================
+const RULES_HTML = `
+<h2>How to Play</h2>
+<p>Be the first player (or team) to move all 5 of your pegs from <b>Start</b> around the board and into <b>Home</b>.</p>
+
+<h3>The board</h3>
+<ul>
+  <li>Every player has a board in their own color, with 5 Start holes and 5 Home holes. The boards join to make one track.</li>
+  <li>The three holes with white circles are the shared corner hole, the hole right outside Start, and the hole right outside Home.</li>
+  <li>Pegs move clockwise. A peg leaving Start heads away from its own Home and goes all the way around the board to get back to it.</li>
+  <li>With 2 players there are still 4 boards; the two players sit on facing boards.</li>
+</ul>
+
+<h3>Setting up a game</h3>
+<ul>
+  <li>Pick 2, 4, 6 or 8 players. Each seat can be a person or a computer, so 1, 3, 5 or 7 people can play.</li>
+  <li><b>Individuals:</b> 7 cards in your hand. <b>Teams:</b> 3 cards in your hand. Teams sit every other seat, or (for 6 or 8) partners sit straight across.</li>
+  <li>Share the 5-letter game code. The cards are dealt when everyone has joined.</li>
+  <li>The player after the dealer goes first, and play goes clockwise. <b>Reset Game</b> starts a new game, and the dealer moves to the next player.</li>
+</ul>
+
+<h3>Your turn</h3>
+<ul>
+  <li>Tap a card in your hand. The pegs you can move with it glow.</li>
+  <li>Tap the peg to move. The game moves it for you, and you get a new card from the draw pile.</li>
+  <li>In teams, you can move your own pegs or your partner's pegs.</li>
+  <li>If none of your cards can move a peg, you must <b>burn</b> one: tap it and press Burn it.</li>
+</ul>
+
+<h3>The cards</h3>
+<table>
+  <tr><td>A</td><td>Bring a peg out of Start, or move 1.</td></tr>
+  <tr><td>2–6, 10</td><td>Move forward that many holes.</td></tr>
+  <tr><td>7</td><td>Move 7 forward, or split it between two pegs (yours and/or your partner's), like 3 and 4.</td></tr>
+  <tr><td>8</td><td>Move 8 backward. Great from right outside Start, to skip going all the way around.</td></tr>
+  <tr><td>9</td><td>Must be split between two pegs: one goes forward and the other goes backward. It can't be used by one peg.</td></tr>
+  <tr><td>J, Q, K</td><td>Bring a peg out of Start, or move 11, 12 or 13.</td></tr>
+  <tr><td>Joker</td><td>Bring a peg out of Start, or take your (or your partner's) peg from Start or the track and put it on any other peg on the track. It has no move value.</td></tr>
+</table>
+<p>For a 7 or 9, tap the first peg and pick how far it moves (and for a 9, forward or backward). Then tap the second peg to move the rest.</p>
+
+<h3>Landing and passing</h3>
+<ul>
+  <li>You can't land on or pass a peg of your own color. You can pass or land on any other peg.</li>
+  <li>Land on an <b>opponent</b>: their peg goes back to one of their Start holes.</li>
+  <li>Land on your <b>partner</b>: their peg jumps to the hole right outside their Home.</li>
+  <li>A peg sitting right outside its own Home can only be landed on by an opponent.</li>
+  <li>Pegs in Home are safe and can never be removed.</li>
+</ul>
+
+<h3>Getting Home</h3>
+<ul>
+  <li>You need the exact count to get into Home, and you can't jump over a peg already in Home.</li>
+  <li>Once a peg is behind its Home (by going around, or by moving backward from Start), it can't go past Home again. It has to go in.</li>
+</ul>
+
+<h3>Burning</h3>
+<ul>
+  <li>Burned cards go in your burn pile. Your 5th burned card counts as an out card and brings a peg out, then the burn pile goes to your discard pile.</li>
+  <li>Bringing a peg out with an out card also clears your burn pile.</li>
+</ul>
+
+<h3>Winning</h3>
+<p>The first player, or team, with all their pegs in Home wins. Once your own pegs are all Home, keep playing your cards on your partner's pegs.</p>
+<p>When the draw pile runs out, all played cards except each player's last one are shuffled into a new draw pile.</p>
+<button class="btn-primary" id="rulesClose">Got it</button>`;
+function showRules(){
+  $('modal').innerHTML = RULES_HTML;
+  $('modal').classList.add('rules');
+  $('modalBack').classList.remove('hidden');
+  $('rulesClose').addEventListener('click', closeRules);
+}
+function closeRules(){ $('modal').classList.remove('rules'); closeModal(); }
+$('btnRules1').addEventListener('click', showRules);
+$('btnRules2').addEventListener('click', showRules);
+$('modalBack').addEventListener('click', e => { if(e.target === $('modalBack') && $('modal').classList.contains('rules')) closeRules(); });
 
 $('btnSound').textContent = soundOn ? '🔊 Sound On' : '🔇 Sound Off';
 $('btnSound').addEventListener('click', ()=>{

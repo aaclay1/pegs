@@ -337,6 +337,13 @@ function geom(st){
   g.home = (b,i) => { const p=g.hole(b,K_HOME), n=g.inward(b), d=(1.35+i*1.05)*S; return [p[0]+n[0]*d, p[1]+n[1]*d]; };
   return g;
 }
+// Short label shown on a player's pegs: initials ("Tony" -> T, "Jill Clay" -> JC, "Computer 2" -> C2)
+const LIGHT_PEGS = ['#f2c230','#f4f4f4','#8c8c8c','#ef7fb5'];
+function initials(name){
+  const words = String(name||'').trim().split(/\s+/).filter(Boolean);
+  if(!words.length) return '?';
+  return words.slice(0,2).map(w => /^\d+$/.test(w) ? w : w[0].toUpperCase()).join('').slice(0,3);
+}
 function pegPos(st, g, peg){
   const b = st.seats[peg.s].board;
   if(peg.a==='T') return g.track(peg.i);
@@ -366,7 +373,6 @@ function renderBoard(){
   // holes
   const hole = (p, special, dark) => {
     let s = '';
-    if(special) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${0.5*S}" fill="none" stroke="#fff" stroke-width="${0.14*S}"/><circle cx="${p[0]}" cy="${p[1]}" r="${0.6*S}" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="${0.05*S}"/>`;
     return s + `<circle cx="${p[0]}" cy="${p[1]}" r="${0.3*S}" fill="${dark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.5)'}"/>`;
   };
   for(let b=0; b<g.B; b++){
@@ -395,8 +401,9 @@ function renderBoard(){
     const pos = (anim && anim[p.id]) || pegPos(st, g, p), col = st.seats[p.s].hex;
     const dark = col === '#1e1e1e';
     if(moved.has(p.id) && !anim) h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.72*S}" fill="none" stroke="#fff" stroke-width="${0.1*S}" stroke-dasharray="${0.3*S} ${0.2*S}" opacity="0.8"/>`;
-    h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.44*S}" fill="${col}" stroke="${dark?'#ddd':'#111'}" stroke-width="${0.12*S}"/>`;
-    h += `<circle cx="${pos[0]-0.13*S}" cy="${pos[1]-0.13*S}" r="${0.12*S}" fill="rgba(255,255,255,0.55)"/>`;
+    h += `<circle cx="${pos[0]}" cy="${pos[1]}" r="${0.47*S}" fill="${col}" stroke="${dark?'#ddd':'#111'}" stroke-width="${0.1*S}"/>`;
+    const tag = initials(st.seats[p.s].name);
+    h += `<text x="${pos[0]}" y="${pos[1]+0.03*S}" text-anchor="middle" dominant-baseline="middle" font-size="${(tag.length>1?0.42:0.55)*S}" font-family="Inter,sans-serif" font-weight="800" fill="${LIGHT_PEGS.includes(col)?'#111':'#fff'}" pointer-events="none">${esc(tag)}</text>`;
     if(hl.pegs.has(p.id)){
       h += `<circle class="sel-ring" cx="${pos[0]}" cy="${pos[1]}" r="${0.78*S}" fill="none" stroke="#ffd54a" stroke-width="${0.2*S}"/>`;
       clickTargets.push({x:pos[0], y:pos[1], kind:'peg', id:p.id});
@@ -723,7 +730,7 @@ const RULES_HTML = `
 <h3>The board</h3>
 <ul>
   <li>Every player has a board in their own color, with 5 Start holes and 5 Home holes. The boards join to make one track.</li>
-  <li>The three holes with white circles are the shared corner hole, the hole right outside Start, and the hole right outside Home.</li>
+  <li>Each peg shows its player's initials.</li>
   <li>Pegs move clockwise. A peg leaving Start heads away from its own Home and goes all the way around the board to get back to it.</li>
   <li>With 2 players there are still 4 boards; the two players sit on facing boards.</li>
 </ul>

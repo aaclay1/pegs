@@ -20,7 +20,25 @@ register_shutdown_function(function () {
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/engine.php';
 
-const BOT_DELAY_SECONDS = 3.0;   // pause before a computer player takes its turn, so people can follow each move
+// A computer waits until the last move has finished stepping across everyone's
+// screen, then pauses this much more before it plays.
+const BOT_PAUSE_SECONDS = 1.0;
+const HOP_SECONDS = 0.17;        // matches HOP_MS in index.html
+
+// How long the last move takes to show on screen (the hole-by-hole steps).
+function last_move_seconds($st) {
+    $lm = $st['lastMove'] ?? null;
+    if (!$lm || !isset($lm['move']['k'])) return 0;
+    $mv = $lm['move'];
+    if ($mv['k'] === 'step') { $hops = 0; foreach ($mv['steps'] as $s) $hops += (int)$s[1]; }
+    elseif ($mv['k'] === 'joker') $hops = 5;
+    elseif ($mv['k'] === 'out') $hops = 3;
+    else return 0;
+    return ($hops + 6) * HOP_SECONDS;   // + a possible bump slide and the last frame
+}
+function bot_ready($st) {
+    return microtime(true) - $st['lastActionAt'] >= last_move_seconds($st) + BOT_PAUSE_SECONDS;
+}
 
 // Makes the game table the first time the site runs, so importing schema.sql is optional.
 function ensure_table() {
@@ -133,6 +151,9 @@ function build_view($room, $st, $me) {
         'log' => $st['log'],
         'lastMove' => $lm ? ['seat' => $lm['seat'], 'card' => $lm['card'], 'move' => $lm['move'], 'before' => $lm['before']] : null,
         'winnerTeam' => $st['winnerTeam'],
+        // seconds until a computer whose turn it is will play, so pages can check right then
+        'botIn' => ($st['status'] === 'playing' && $st['seats'][$st['turn']]['bot'])
+            ? max(0, round($st['lastActionAt'] + last_move_seconds($st) + BOT_PAUSE_SECONDS - microtime(true), 2)) : null,
         'game' => $st['game'],
         'version' => $st['version'],
     ];
@@ -143,11 +164,11 @@ function build_view($room, $st, $me) {
 function maybe_bot_turn($room) {
     $st = load_game($room);
     if ($st['status'] !== 'playing' || !$st['seats'][$st['turn']]['bot']) return $st;
-    if (microtime(true) - $st['lastActionAt'] < BOT_DELAY_SECONDS) return $st;
+    if (!bot_ready($st)) return $st;
     begin();
     $st = load_game($room, true);   // re-read under lock so two pollers can't both move
     if ($st['status'] === 'playing' && $st['seats'][$st['turn']]['bot']
-        && microtime(true) - $st['lastActionAt'] >= BOT_DELAY_SECONDS) {
+        && bot_ready($st)) {
         $err = pj_bot_turn($st, $st['turn']);
         if ($err === null) save_game($room, $st);
     }
@@ -157,7 +178,7 @@ function maybe_bot_turn($room) {
 
 // ================= ROUTES =================
 $action = $_GET['action'] ?? '';
-ensure_table();
+if ($action === 'create') ensure_table();
 $in = json_input();
 $room = strtoupper(trim((string)($in['room'] ?? '')));
 $tok = (string)($in['token'] ?? '');

@@ -703,7 +703,13 @@ function applyState(v, force){
   }
   renderGame();
   if(firstGame && zoom>1) scrollToMine();
-  if(showMove) playMove(v, () => {});
+  if(showMove) playMove(v, () => { refresh(); });   // check for the next move as soon as this one finishes
+}
+let botTimer = null;
+// When a computer is about to play, check again right when it does instead of waiting for the next poll.
+function scheduleBotCheck(v){
+  clearTimeout(botTimer);
+  if(v && v.botIn !== null && v.botIn !== undefined) botTimer = setTimeout(refresh, Math.round(v.botIn*1000) + 80);
 }
 async function refresh(){
   if(!room || !token) return;
@@ -712,6 +718,7 @@ async function refresh(){
     const v = await api('state', {}, true);
     if(busy || animating) return;
     applyState(v, false);
+    if(!animating) scheduleBotCheck(v);
   }catch(e){
     if(e.status===400 || e.status===403){ toast(e.message); leaveGame(); }
   }
@@ -719,7 +726,7 @@ async function refresh(){
 function startPolling(){
   refresh();
   if(pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(refresh, 1500);
+  pollTimer = setInterval(refresh, 1000);
 }
 
 // ================= HOW TO PLAY =================

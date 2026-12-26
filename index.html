@@ -149,6 +149,7 @@
     <div id="waitSeats"></div>
     <p class="hint center" id="waitMessage">The cards are dealt as soon as everyone has joined.</p>
   </div>
+  <button class="btn-secondary" style="width:100%; margin-bottom:8px;" id="btnRename1">✏️ Change My Name</button>
   <button class="btn-secondary" style="width:100%" id="btnLeave1">Leave / Start a Different Game</button>
 </div>
 
@@ -184,6 +185,7 @@
 
   <div class="row-btns">
     <button class="btn-secondary" id="btnRules2">📖 How to Play</button>
+    <button class="btn-secondary" id="btnRename2">✏️ Change Name</button>
     <button class="btn-secondary" id="btnSound">🔊 Sound On</button>
     <button class="btn-secondary" id="btnReset">Reset Game</button>
     <button class="btn-secondary" id="btnLeave2">Leave Game</button>
@@ -306,17 +308,19 @@ $('btnJoin').addEventListener('click', async ()=>{
   try{
     const data = await api('join', {room: code, name: $('playerName').value.trim()});
     saveSession(data); lastVersion = null; startPolling();
+    if(data.rejoined) toast('Welcome back! You are in your seat again.');
   }catch(e){ room = null; }
 });
 function leaveGame(){
+  const left = room;
   localStorage.removeItem('pjRoom'); localStorage.removeItem('pjToken');
   room = token = null; state = null; sel = null; lastVersion = null;
   if(pollTimer) clearInterval(pollTimer);
-  $('joinCode').value = '';
+  $('joinCode').value = left || '';   // so getting back in is just Join Game
   showScreen('lobbyScreen');
 }
 $('btnLeave1').addEventListener('click', leaveGame);
-$('btnLeave2').addEventListener('click', ()=>{ if(confirm('Leave this game? You can rejoin later only from this same device.')) leaveGame(); });
+$('btnLeave2').addEventListener('click', ()=>{ if(confirm('Leave this game? To get back in, join with the game code and the same name.')) leaveGame(); });
 
 // ================= BOARD GEOMETRY =================
 // Track hole t: board = floor(t/18), k = t % 18, in the direction pegs travel (clockwise).
@@ -607,6 +611,31 @@ function openAmountModal(pid, opts){
   $('modalCancel').addEventListener('click', closeModal);
 }
 function closeModal(){ $('modalBack').classList.add('hidden'); }
+function openRename(){
+  if(!state) return;
+  const cur = state.seats[state.me].name;
+  $('modal').classList.remove('rules');
+  $('modal').innerHTML = `<h2>Change your name</h2>
+    <input type="text" id="renameInput" maxlength="20" value="${esc(cur)}">
+    <p class="hint">Use this same name if you ever need to join this game again.</p>
+    <div class="row-btns"><button class="btn-primary" id="renameSave">Save</button><button class="btn-secondary" id="renameCancel">Cancel</button></div>`;
+  $('modalBack').classList.remove('hidden');
+  const inp = $('renameInput'); inp.focus(); inp.select();
+  const save = async ()=>{
+    const name = inp.value.trim();
+    if(!name) return toast('Type a name');
+    try{
+      const v = await api('rename', {name});
+      try{ localStorage.setItem('pjName', v.seats[v.me].name); $('playerName').value = v.seats[v.me].name; }catch(e){}
+      closeModal(); applyState(v, true);
+    }catch(e){}
+  };
+  $('renameSave').addEventListener('click', save);
+  inp.addEventListener('keydown', e => { if(e.key==='Enter') save(); });
+  $('renameCancel').addEventListener('click', closeModal);
+}
+$('btnRename1').addEventListener('click', openRename);
+$('btnRename2').addEventListener('click', openRename);
 async function submit(move){
   if(busy) return; busy = true;
   try{ const v = await api('play', {card: sel.idx, move}); sel = null; closeModal(); applyState(v, true); }
@@ -690,6 +719,7 @@ function applyState(v, force){
   const changed = force || !state || v.version !== lastVersion;
   const firstGame = !state || state.status==='waiting';
   const prevVersion = state ? state.version : null;
+  const prevMove = state ? JSON.stringify(state.lastMove) : null;
   state = v; lastVersion = v.version;
   if(!changed) return;
   if(sel){ sel = null; closeModal(); }   // the game moved on: drop any half-made move
@@ -697,7 +727,7 @@ function applyState(v, force){
   showScreen('gameScreen');
   // 6 or 8 boards are small on a phone: start zoomed in on your own board
   if(firstGame) zoom = (v.boards >= 6 && (window.innerWidth||1000) < 700) ? 1.5 : 1;
-  const showMove = !firstGame && prevVersion !== null && v.version > prevVersion && v.lastMove && v.lastMove.move && v.lastMove.move.k !== 'burn';
+  const showMove = !firstGame && prevVersion !== null && v.version > prevVersion && v.lastMove && v.lastMove.move && v.lastMove.move.k !== 'burn' && JSON.stringify(v.lastMove) !== prevMove;
   if(showMove){
     try{ const f = buildFrames(v); anim = f[0]; }catch(e){ anim = null; }
   }
@@ -720,7 +750,8 @@ async function refresh(){
     applyState(v, false);
     if(!animating) scheduleBotCheck(v);
   }catch(e){
-    if(e.status===400 || e.status===403){ toast(e.message); leaveGame(); }
+    // Only leave when the game is really gone or this seat isn't ours; a passing hiccup just retries.
+    if(e.status===403 || e.status===404){ toast(e.message); leaveGame(); }
   }
 }
 function startPolling(){

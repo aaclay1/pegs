@@ -76,6 +76,17 @@ function clean_name($n, $slot) {
     return $n !== '' ? $n : 'Player ' . $slot;
 }
 function token() { return bin2hex(random_bytes(12)); }
+// Names are matched without caring about capitals or extra spaces.
+function name_key($n) { return mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$n))); }
+// The seat (other than $skip) that already uses this name, or null.
+function seat_with_name($st, $name, $skip = -1) {
+    $k = name_key($name);
+    foreach ($st['seats'] as $s => $seat) {
+        if ($s === $skip || !($seat['bot'] || $seat['joined'])) continue;
+        if (name_key($seat['name']) === $k) return $s;
+    }
+    return null;
+}
 
 // ---------- load / save ----------
 function load_game($room, $lock = false) {
@@ -85,7 +96,7 @@ function load_game($room, $lock = false) {
     $stmt = $db->prepare($sql);
     $stmt->execute([$room]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$row) fail('Game not found. Check the code.');
+    if (!$row) fail('Game not found. Check the code.', 404);
     return json_decode($row['state'], true);
 }
 function save_game($room, $st) {
@@ -209,12 +220,23 @@ if ($action === 'join') {
     if (!$room) fail('Enter the game code');
     begin();
     $st = load_game($room, true);
+    $typed = trim((string)($in['name'] ?? ''));
+    // Same name as a person already in this game: put them back in their own seat.
+    if ($typed !== '') {
+        $same = seat_with_name($st, clean_name($typed, 0));
+        if ($same !== null) {
+            if ($st['seats'][$same]['bot']) fail('A computer player has that name. Pick another name.');
+            commit();
+            respond(['room' => $room, 'token' => $st['seats'][$same]['token'], 'seat' => $same, 'rejoined' => true]);
+        }
+    }
     $slot = null;
     foreach ($st['seats'] as $s => $seat) if (!$seat['bot'] && !$seat['joined']) { $slot = $s; break; }
-    if ($slot === null) fail('That game is already full');
+    if ($slot === null) fail('That game is already full. To get back into your seat, type your name exactly as it shows in the game.');
     $newTok = token();
     $st['seats'][$slot]['token'] = $newTok;
     $st['seats'][$slot]['name'] = clean_name($in['name'] ?? '', $slot + 1);
+    if (seat_with_name($st, $st['seats'][$slot]['name'], $slot) !== null) $st['seats'][$slot]['name'] .= ' ' . ($slot + 1);
     $st['seats'][$slot]['joined'] = true;
     $st['version']++;
     $allIn = true;
@@ -264,6 +286,24 @@ if ($action === 'play' || $action === 'burn') {
     }
     if ($err !== null) fail($err);
     save_game($room, $st);
+    commit();
+    respond(build_view($room, $st, $me));
+}
+
+if ($action === 'rename') {
+    begin();
+    $st = load_game($room, true);
+    $me = identify($st, $tok);
+    if (trim((string)($in['name'] ?? '')) === '') fail('Type a name');
+    $name = clean_name($in['name'], $me + 1);
+    $old = $st['seats'][$me]['name'];
+    if ($name !== $old) {
+        if (seat_with_name($st, $name, $me) !== null) fail('Someone in this game already has that name');
+        $st['seats'][$me]['name'] = $name;
+        pj_log($st, $old . ' is now ' . $name . '.');
+        $st['version']++;
+        save_game($room, $st);
+    }
     commit();
     respond(build_view($room, $st, $me));
 }
